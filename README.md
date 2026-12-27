@@ -43,6 +43,31 @@ A new folder in `modules/` or `apps/` with a `CMakeLists.txt` is picked up autom
 - `mod/*`: one module each. **Fix a module's bugs here**, then merge into the `test/*` branches again.
 - `test/*`: modules combined, with integration tests and a flashable app.
 
+After switching branches, run `git submodule update --init`.
+
+### Bench order for a new board
+
+Each app's `main.cpp` starts with what to connect and what you should see.
+
+| Step | Branch | App | Needs |
+|---|---|---|---|
+| 1 | `main` | `base` | Power and an SWD programmer |
+| 2 | `mod/leds` | `leds_demo` | - |
+| 3 | `mod/uart` | `uart_demo` | 3.3 V USB-TTL adapter on J1003 |
+| 4 | `mod/i2c` | `i2c_scan_demo` | - |
+| 5 | `mod/status` | `status_demo` | - |
+| 6 | `mod/channels` | `channels_demo` | **All loads unplugged** |
+| 7 | `test/monitoring` | `monitoring` | USB-TTL, multimeter |
+| 8 | `test/power-control` | `power_control` | USB-TTL |
+| 9 | `test/protection` | `protection` | USB-TTL, test load |
+| 10 | `mod/can` | `can_demo` | Pixhawk or USB-CAN adapter |
+| 11 | `test/pixhawk` | `pixhawk` | Pixhawk |
+| 12 | `mod/sd` | `sd_demo` | SD card (only read) |
+| 13 | `test/full-system` | `pdb_main` | Everything |
+
+`mod/ina226`, `mod/alerts` and `mod/protocol` have unit tests but no app of their own: they need
+other modules to run, so the `test/*` apps cover them.
+
 ## Safety rules
 
 - The first thing any app does is `startBoard()`, which holds every channel **on**. An MCU reset
