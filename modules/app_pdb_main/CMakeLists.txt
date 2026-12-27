@@ -1,0 +1,4 @@
+add_library(pdb_app_pdb_main INTERFACE)
+target_include_directories(pdb_app_pdb_main INTERFACE include)
+target_link_libraries(pdb_app_pdb_main INTERFACE pdb_leds pdb_uart pdb_i2c pdb_ina226 pdb_channels pdb_status pdb_alerts pdb_protocol pdb_can)
+pdb_add_test(app_pdb_main_tests SOURCES tests/test_pdb_main.cpp LIBS pdb_app_pdb_main)
