@@ -1,0 +1,4 @@
+add_library(pdb_app_power_control INTERFACE)
+target_include_directories(pdb_app_power_control INTERFACE include)
+target_link_libraries(pdb_app_power_control INTERFACE pdb_channels pdb_status pdb_uart pdb_protocol)
+pdb_add_test(app_power_control_tests SOURCES tests/test_power_control.cpp LIBS pdb_app_power_control)
