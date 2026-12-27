@@ -1,0 +1,4 @@
+add_library(pdb_channels INTERFACE)
+target_include_directories(pdb_channels INTERFACE include)
+target_link_libraries(pdb_channels INTERFACE pdb_core)
+pdb_add_test(channels_tests SOURCES tests/test_channels.cpp LIBS pdb_channels)
