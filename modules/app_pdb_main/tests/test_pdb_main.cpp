@@ -1,7 +1,10 @@
+#include "fake_card.hpp"
 #include "fakes.hpp"
 #include "pdb/boot.hpp"
 #include "pdb/pdb_app.hpp"
 #include "test.hpp"
+
+#include "fatfs_port.hpp"  // last, see the note in it
 
 using namespace pdb;
 
@@ -53,14 +56,38 @@ struct Rig {
     SimBus bus{gpio};
     fake::Serial serial;
     CanPort can;
-    PdbApp app{gpio, bus, serial, can, {}};
+    fake::FakeCard sd;
+    PdbApp app{gpio, bus, serial, can, {}, sd};
     std::uint32_t now = 0;
     int flashes = 0;
-    Rig() {
+    explicit Rig(bool withCard = false) {
+        sd.present = withCard;
+        if (withCard) formatCard();
         applySafeBootState(gpio);
         gpio.setInput(kLogic3v3PowerGood, true);
         app.begin(0);
         run(100);
+    }
+    void formatCard() {
+        static BYTE work[4096];
+        SdCard card(sd);
+        fatfs::useCard(&card);
+        fatfs::testCardSectors = 16384;
+        const MKFS_PARM options{FM_FAT, 0, 0, 0, 0};
+        CHECK_EQ(f_mkfs("", &options, work, sizeof work), FR_OK);
+    }
+    std::string readLog() {
+        static FATFS fs;
+        static FIL f;
+        static char text[60000];
+        SdCard card(sd);
+        fatfs::useCard(&card);
+        UINT n = 0;
+        CHECK_EQ(f_mount(&fs, "", 1), FR_OK);
+        CHECK_EQ(f_open(&f, "LOG00001.CSV", FA_READ), FR_OK);
+        CHECK_EQ(f_read(&f, text, sizeof text, &n), FR_OK);
+        f_mount(nullptr, "", 0);
+        return {text, n};
     }
     void run(std::uint32_t ms) {
         flashes = 0;
@@ -115,4 +142,21 @@ TEST(dead_i2c_and_can_leave_control_working) {
     CHECK(r.gpio.read(kChannels[2].off));
     r.run(12000);
     CHECK_EQ(r.flashes, 20);  // fault heartbeat
+}
+TEST(real_readings_and_warnings_reach_the_sd_log) {
+    Rig r(true);
+    r.bus.setMilliAmp(3, 18000);
+    r.run(5000);
+    const std::string log = r.readLog();
+    CHECK(log.rfind("uptime_ms,", 0) == 0);
+    CHECK(log.find(",127,127,1,8,") != std::string::npos);  // all on, all good, CH4 warning
+    CHECK(log.find(",18000,") != std::string::npos);
+}
+TEST(removing_the_sd_card_changes_nothing_else) {
+    Rig r(true);
+    r.run(2000);
+    r.sd.present = false;
+    r.run(10000);
+    CHECK_EQ(r.flashes, 10);
+    CHECK(r.send("ch 3 off\n").rfind("$OK*", 0) == 0);
 }

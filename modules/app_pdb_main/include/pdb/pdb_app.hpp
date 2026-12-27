@@ -1,6 +1,5 @@
-// The complete firmware: monitoring, control, warnings, testing UI and Pixhawk.
+// The complete firmware: monitoring, control, warnings, testing UI, Pixhawk and SD logging.
 // Warn only: nothing here switches a channel by itself, only a host command does.
-// SD logging isn't connected yet, see modules/sd/README.md.
 #pragma once
 #include "pdb/alert_watcher.hpp"
 #include "pdb/channel_control.hpp"
@@ -8,15 +7,17 @@
 #include "pdb/heartbeat.hpp"
 #include "pdb/host_protocol.hpp"
 #include "pdb/ina226.hpp"
+#include "pdb/sd_logger.hpp"
 #include "pdb/status_reader.hpp"
 
 namespace pdb {
 
 class PdbApp final : private IHostCommands, private IAlertSource {
 public:
-    PdbApp(IGpio& gpio, II2cBus& bus, ISerial& serial, ICanPort& can, const DroneCanNode::UniqueId& id)
+    PdbApp(IGpio& gpio, II2cBus& bus, ISerial& serial, ICanPort& can,
+           const DroneCanNode::UniqueId& id, ISpiCard& sdCard)
         : bank_(bus), alerts_(gpio, *this), channels_(gpio), status_(gpio), heartbeat_(gpio),
-          protocol_(serial, *this), pixhawk_(can, id) {}
+          protocol_(serial, *this), pixhawk_(can, id), logger_(sdCard) {}
 
     void begin(std::uint32_t nowMs) {
         bank_.begin();
@@ -41,6 +42,7 @@ public:
         snapshot_.warningMask = alerts_.warnings();
         protocol_.update(nowMs, snapshot_);
         pixhawk_.update(nowMs, snapshot_);
+        logger_.update(nowMs, snapshot_);  // last: a slow card can take a while
         heartbeat_.setMode(mode());
         heartbeat_.update(nowMs);
     }
@@ -72,6 +74,7 @@ private:
     Heartbeat heartbeat_;
     HostProtocol protocol_;
     DroneCanNode pixhawk_;
+    SdLogger logger_;
     Snapshot snapshot_;
     std::uint32_t lastFastMs_ = 0;
     std::uint32_t lastReadMs_ = 0;
