@@ -12,12 +12,13 @@
 
 namespace pdb {
 
-class PdbApp final : private IHostCommands, private IAlertSource {
+class PdbApp final : private IHostCommands, private IAlertSource, private IWhileWaiting {
 public:
     PdbApp(IGpio& gpio, II2cBus& bus, ISerial& serial, ICanPort& can,
            const DroneCanNode::UniqueId& id, ISpiCard& sdCard)
         : bank_(bus), alerts_(gpio, *this), channels_(gpio), status_(gpio), heartbeat_(gpio),
-          protocol_(serial, *this), pixhawk_(can, id), logger_(sdCard) {}
+          protocol_(serial, *this), pixhawk_(can, id), sdCard_(sdCard),
+          logger_(sdCard, *this) {}
 
     void begin(std::uint32_t nowMs) {
         bank_.begin();
@@ -25,6 +26,15 @@ public:
     }
 
     void update(std::uint32_t nowMs) {
+        runEverythingButCard(nowMs);
+        logger_.service(nowMs);
+    }
+
+private:
+    // The card is busy: keep the rest going until it's ready.
+    void whileWaiting() override { runEverythingButCard(sdCard_.nowMs()); }
+
+    void runEverythingButCard(std::uint32_t nowMs) {
         if (nowMs - lastFastMs_ >= 10) {
             lastFastMs_ = nowMs;
             status_.update();
@@ -42,12 +52,11 @@ public:
         snapshot_.warningMask = alerts_.warnings();
         protocol_.update(nowMs, snapshot_);
         pixhawk_.update(nowMs, snapshot_);
-        logger_.update(nowMs, snapshot_);  // last: a slow card can take a while
+        logger_.log(nowMs, snapshot_);
         heartbeat_.setMode(mode());
         heartbeat_.update(nowMs);
     }
 
-private:
     Heartbeat::Mode mode() const {
         const bool channelBad = (channels_.onMask() & ~status_.channelGoodMask()) != 0;
         if (bank_.readyMask() != 0x3FF || channelBad || !status_.logicGood()) return Heartbeat::Mode::Fault;
@@ -74,6 +83,7 @@ private:
     Heartbeat heartbeat_;
     HostProtocol protocol_;
     DroneCanNode pixhawk_;
+    ISpiCard& sdCard_;
     SdLogger logger_;
     Snapshot snapshot_;
     std::uint32_t lastFastMs_ = 0;

@@ -48,7 +48,21 @@ struct CanPort final : ICanPort {
         sent += connected ? 1 : 0;
         return connected;
     }
-    bool receive(CanFrame&) override { return false; }
+    // The firmware polls this every time round, so it shows how long anything held it up.
+    bool receive(CanFrame&) override {
+        const std::uint32_t now = clock->nowMs();
+        if (now - lastPollMs > longestPauseMs) longestPauseMs = now - lastPollMs;
+        lastPollMs = now;
+        const bool lit = !gpio->read(kHeartbeatN);
+        if (lit && !wasLit) ++flashes;
+        wasLit = lit;
+        return false;
+    }
+    fake::FakeCard* clock = nullptr;
+    fake::Gpio* gpio = nullptr;
+    int flashes = 0;
+    bool wasLit = false;
+    std::uint32_t lastPollMs = 0, longestPauseMs = 0;
 };
 
 struct Rig {
@@ -58,14 +72,16 @@ struct Rig {
     CanPort can;
     fake::FakeCard sd;
     PdbApp app{gpio, bus, serial, can, {}, sd};
-    std::uint32_t now = 0;
-    int flashes = 0;
+    std::uint32_t nextConvertMs = 0;
     explicit Rig(bool withCard = false) {
+        can.clock = &sd;
+        can.gpio = &gpio;
         sd.present = withCard;
         if (withCard) formatCard();
         applySafeBootState(gpio);
         gpio.setInput(kLogic3v3PowerGood, true);
-        app.begin(0);
+        can.lastPollMs = sd.nowMs();
+        app.begin(sd.nowMs());
         run(100);
     }
     void formatCard() {
@@ -90,15 +106,18 @@ struct Rig {
         return {text, n};
     }
     void run(std::uint32_t ms) {
-        flashes = 0;
-        for (std::uint32_t i = 0; i < ms; ++i) {
+        can.flashes = 0;
+        const std::uint32_t start = sd.nowMs();
+        while (sd.nowMs() - start < ms) {
+            sd.advanceUs(1000);
             for (const auto& c : kChannels) {
                 gpio.setInput(c.status, c.statusKind == StatusKind::FaultN || !gpio.read(c.off));
             }
-            if (now % 35 == 0) bus.convert();
-            const bool wasOff = gpio.read(kHeartbeatN);
-            app.update(++now);
-            flashes += (wasOff && !gpio.read(kHeartbeatN)) ? 1 : 0;
+            if (sd.nowMs() >= nextConvertMs) {
+                bus.convert();
+                nextConvertMs = sd.nowMs() + 35;
+            }
+            app.update(sd.nowMs());
         }
     }
     std::string send(const char* text) {
@@ -113,7 +132,7 @@ TEST(healthy_board_reports_everything_good) {
     Rig r;
     CHECK(r.send("status\n").find(",7F,7F,1,0000,") != std::string::npos);
     r.run(10000);
-    CHECK_EQ(r.flashes, 10);  // normal heartbeat
+    CHECK_EQ(r.can.flashes, 10);  // normal heartbeat
     CHECK(r.can.sent > 100);
 }
 TEST(overcurrent_warns_everywhere_but_keeps_power_on) {
@@ -122,7 +141,7 @@ TEST(overcurrent_warns_everywhere_but_keeps_power_on) {
     r.run(200);
     CHECK(r.send("status\n").find(",7F,7F,1,0008,") != std::string::npos);
     r.run(10000);
-    CHECK_EQ(r.flashes, 50);  // warning heartbeat
+    CHECK_EQ(r.can.flashes, 50);  // warning heartbeat
     for (const auto& c : kChannels) CHECK(!r.gpio.at(c.off).everDrivenHigh);
 }
 TEST(turning_a_channel_off_on_purpose_is_not_a_fault) {
@@ -131,7 +150,7 @@ TEST(turning_a_channel_off_on_purpose_is_not_a_fault) {
     r.run(100);
     CHECK(r.send("status\n").find(",5F,5F,1,0000,") != std::string::npos);
     r.run(10000);
-    CHECK_EQ(r.flashes, 10);
+    CHECK_EQ(r.can.flashes, 10);
 }
 TEST(dead_i2c_and_can_leave_control_working) {
     Rig r;
@@ -141,7 +160,7 @@ TEST(dead_i2c_and_can_leave_control_working) {
     CHECK(r.send("ch 3 off\n").rfind("$OK*", 0) == 0);
     CHECK(r.gpio.read(kChannels[2].off));
     r.run(12000);
-    CHECK_EQ(r.flashes, 20);  // fault heartbeat
+    CHECK_EQ(r.can.flashes, 20);  // fault heartbeat
 }
 TEST(real_readings_and_warnings_reach_the_sd_log) {
     Rig r(true);
@@ -157,6 +176,17 @@ TEST(removing_the_sd_card_changes_nothing_else) {
     r.run(2000);
     r.sd.present = false;
     r.run(10000);
-    CHECK_EQ(r.flashes, 10);
+    CHECK_EQ(r.can.flashes, 10);
     CHECK(r.send("ch 3 off\n").rfind("$OK*", 0) == 0);
+}
+TEST(very_slow_sd_card_holds_nothing_up) {
+    Rig r(true);
+    r.sd.busyMs = 400;
+    const std::uint32_t start = r.sd.nowMs();
+    r.run(10000);
+    // The last save can finish after the 10 s are up, so compare with the real time.
+    const int seconds = static_cast<int>((r.sd.nowMs() - start) / 1000);
+    CHECK(r.can.longestPauseMs <= 5);
+    CHECK(r.can.flashes >= seconds && r.can.flashes <= seconds + 1);  // one flash a second
+    CHECK(r.send("ch 6 off\n").rfind("$OK*", 0) == 0);
 }
