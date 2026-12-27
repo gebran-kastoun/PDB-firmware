@@ -1,6 +1,7 @@
 // Formats a simulated card, logs to it, and reads the files back.
 #include <algorithm>
 #include <string>
+#include <vector>
 
 #include "fake_card.hpp"
 #include "pdb/csv_log.hpp"
@@ -41,11 +42,42 @@ std::string readFile(fake::FakeCard& spi, const char* name) {
     f_mount(nullptr, "", 0);
     return text;
 }
-void run(SdLogger& log, Snapshot& s, std::uint32_t from, std::uint32_t to) {
-    for (std::uint32_t t = from; t < to; t += 10) {
-        s.uptimeMs = t;
-        log.update(t, s);
+// The rest of the firmware: takes readings, and notes the longest time it had to wait.
+struct Firmware final : IWhileWaiting {
+    explicit Firmware(fake::FakeCard& c) : card(c), lastRunMs(c.nowMs()) {}
+    void whileWaiting() override {
+        const std::uint32_t now = card.nowMs();
+        if (now - lastRunMs > longestPauseMs) longestPauseMs = now - lastRunMs;
+        lastRunMs = now;
+        snapshot.uptimeMs = now;
+        if (log != nullptr) log->log(now, snapshot);
     }
+    void run(SdLogger& logger, std::uint32_t ms) {
+        log = &logger;
+        const std::uint32_t start = card.nowMs();
+        while (card.nowMs() - start < ms) {
+            card.advanceUs(500);
+            whileWaiting();
+            logger.service(card.nowMs());
+        }
+    }
+    fake::FakeCard& card;
+    SdLogger* log = nullptr;
+    Snapshot snapshot;
+    std::uint32_t lastRunMs, longestPauseMs = 0;
+};
+std::vector<std::uint32_t> rowTimes(const std::string& text) {
+    std::vector<std::uint32_t> times;
+    for (std::size_t at = text.find('\n'); at != std::string::npos && at + 1 < text.size();
+         at = text.find('\n', at + 1)) {
+        times.push_back(static_cast<std::uint32_t>(std::stoul(text.substr(at + 1, 10))));
+    }
+    return times;
+}
+std::uint32_t largestGap(const std::vector<std::uint32_t>& times) {
+    std::uint32_t gap = 0;
+    for (std::size_t i = 1; i < times.size(); ++i) gap = std::max(gap, times[i] - times[i - 1]);
+    return gap;
 }
 std::string header() {
     const CsvLine h = csvHeader();
@@ -61,26 +93,56 @@ Snapshot sample() {
 TEST(logs_readable_csv_on_fat32) {
     fake::FakeCard spi;
     format(spi, 131072, FM_FAT32);  // 64 MB
-    Snapshot s = sample();
-    SdLogger log(spi);
-    run(log, s, 0, 10010);
+    Firmware fw(spi);
+    fw.snapshot = sample();
+    SdLogger log(spi, fw);
+    fw.run(log, 10010);
     CHECK(log.state() == State::Logging);
     // No clean shutdown here: this is what survives pulling the power.
     const std::string text = readFile(spi, "LOG00001.CSV");
-    CHECK(text.rfind(header() + "100,", 0) == 0);
+    CHECK(text.rfind(header(), 0) == 0);
     CHECK(text.substr(text.size() - 2) == "\r\n");
-    const auto rows = std::count(text.begin(), text.end(), '\n') - 1;
-    CHECK(rows >= 90 && rows <= 101);
-    CHECK(text.find("\n5000,") != std::string::npos);
+    const auto times = rowTimes(text);
+    CHECK(times.size() >= 85 && times.size() <= 101);
+    CHECK(largestGap(times) <= 105);
+}
+TEST(very_slow_card_never_holds_up_the_firmware_or_loses_rows) {
+    fake::FakeCard spi;
+    format(spi, 131072, FM_FAT32);
+    spi.busyMs = 400;
+    Firmware fw(spi);
+    fw.snapshot = sample();
+    SdLogger log(spi, fw);
+    fw.run(log, 60000);
+    CHECK(log.state() == State::Logging);
+    CHECK(fw.longestPauseMs <= 2);
+    CHECK_EQ(log.droppedRows(), 0u);
+    spi.busyMs = 0;
+    const auto times = rowTimes(readFile(spi, "LOG00001.CSV"));
+    CHECK(times.size() > 540);
+    CHECK(largestGap(times) <= 105);
+}
+TEST(card_that_never_finishes_is_given_up_without_a_pause) {
+    fake::FakeCard spi;
+    format(spi, 16384, FM_FAT);
+    Firmware fw(spi);
+    fw.snapshot = sample();
+    SdLogger log(spi, fw);
+    fw.run(log, 3000);
+    spi.stuckBusy = true;
+    fw.run(log, 20000);
+    CHECK(log.state() != State::Logging);
+    CHECK(fw.longestPauseMs <= 5);
 }
 TEST(every_start_makes_a_new_file_and_keeps_the_old_ones) {
     fake::FakeCard spi;
     format(spi, 16384, FM_FAT);
-    Snapshot s = sample();
     for (std::uint32_t boot = 1; boot <= 3; ++boot) {
-        SdLogger log(spi);
-        s.monitors[0].milliVolt = static_cast<std::int32_t>(boot);
-        run(log, s, 0, 2010);
+        Firmware fw(spi);
+        fw.snapshot = sample();
+        fw.snapshot.monitors[0].milliVolt = static_cast<std::int32_t>(boot);
+        SdLogger log(spi, fw);
+        fw.run(log, 2500);
         CHECK_EQ(log.fileNumber(), boot);
     }
     CHECK(readFile(spi, "LOG00001.CSV").find(",1,100,") != std::string::npos);
@@ -88,38 +150,43 @@ TEST(every_start_makes_a_new_file_and_keeps_the_old_ones) {
 }
 TEST(unformatted_card_is_never_written) {
     fake::FakeCard spi;
-    Snapshot s = sample();
-    SdLogger log(spi);
-    run(log, s, 0, 20000);
+    Firmware fw(spi);
+    SdLogger log(spi, fw);
+    fw.run(log, 20000);
     CHECK(log.state() == State::NotFat);
     CHECK(spi.blocks.empty());
 }
 TEST(survives_removal_and_reinsertion) {
     fake::FakeCard spi;
     format(spi, 16384, FM_FAT);
-    Snapshot s = sample();
-    SdLogger log(spi);
+    Firmware fw(spi);
+    fw.snapshot = sample();
+    SdLogger log(spi, fw);
     spi.present = false;
-    run(log, s, 0, 1000);
+    fw.run(log, 1000);
     CHECK(log.state() == State::NoCard);
     spi.present = true;
-    run(log, s, 1000, 8000);
+    fw.run(log, 7000);
     CHECK(log.state() == State::Logging);
     spi.present = false;
-    run(log, s, 8000, 10000);
+    fw.run(log, 2000);
     CHECK(log.state() != State::Logging);
     spi.present = true;
-    run(log, s, 10000, 20000);
+    fw.run(log, 10000);
     CHECK(log.state() == State::Logging);
     CHECK_EQ(log.fileNumber(), 2u);
-    CHECK(readFile(spi, "LOG00001.CSV").find("\n6000,") != std::string::npos);
+    CHECK(fw.longestPauseMs <= 5);
+    CHECK(rowTimes(readFile(spi, "LOG00001.CSV")).size() >= 10);
+    // Rows from while the card was out aren't replayed into the new file.
+    CHECK(largestGap(rowTimes(readFile(spi, "LOG00002.CSV"))) <= 105);
 }
 TEST(full_card_stops_cleanly) {
     fake::FakeCard spi;
     format(spi, 256, FM_FAT);  // 128 KB
-    Snapshot s = sample();
-    SdLogger log(spi);
-    run(log, s, 0, 400000);
+    Firmware fw(spi);
+    fw.snapshot = sample();
+    SdLogger log(spi, fw);
+    fw.run(log, 200000);
     CHECK(log.state() == State::Full);
     CHECK_EQ(log.fileNumber(), 1u);
     CHECK(readFile(spi, "LOG00001.CSV").size() > 50000);

@@ -3,8 +3,13 @@
 // Every start makes a new file and never touches existing ones. It never formats a card.
 // Rows are saved to the card once a second, so pulling the power loses about 1 s of data.
 //
+// Doesn't hold up the rest of the firmware: log() only puts a row in a RAM buffer, and
+// service() runs IWhileWaiting whenever the card is busy. The longest pause is one
+// 512-byte block, roughly 1 ms.
+//
 // Use only one SdLogger: FatFs keeps its state in globals.
 #pragma once
+#include <array>
 #include <cstdint>
 
 #include "pdb/sd_card.hpp"
@@ -25,25 +30,35 @@ public:
     static constexpr std::uint32_t kRowPeriodMs = 100;
     static constexpr std::uint32_t kSavePeriodMs = 1000;
     static constexpr std::uint32_t kRetryMs = 5000;
+    static constexpr std::size_t kBufferRows = 128;  // 12.8 s of rows
 
-    explicit SdLogger(ISpiCard& spi) : card_(spi) {}
+    SdLogger(ISpiCard& spi, IWhileWaiting& other) : card_(spi, &other) {}
     SdLogger(const SdLogger&) = delete;
     SdLogger& operator=(const SdLogger&) = delete;
 
-    // Call every loop. Usually quick, but a slow card can hold it up for up to about 0.5 s
-    // while saving, and starting a bad card can take about 1 s.
-    void update(std::uint32_t nowMs, const Snapshot& snapshot);
+    // Call every loop, and from whileWaiting(). Never touches the card.
+    void log(std::uint32_t nowMs, const Snapshot& snapshot);
+
+    // Call every loop, but never from whileWaiting().
+    void service(std::uint32_t nowMs);
 
     State state() const { return state_; }
     std::uint32_t fileNumber() const { return fileNumber_; }  // 0 = none yet
+    std::uint32_t droppedRows() const { return droppedRows_; }  // card too slow for too long
 
 private:
     State openNextFile();
     State append(const char* text, std::size_t length);
     void stop(State why);
+    State writeBufferedRows();
 
     SdCard card_;
     State state_ = State::Starting;
+    bool opening_ = false;
+    std::array<Snapshot, kBufferRows> rows_{};
+    std::size_t firstRow_ = 0;
+    std::size_t rowCount_ = 0;
+    std::uint32_t droppedRows_ = 0;
     std::uint32_t fileNumber_ = 0;
     std::uint32_t lastTryMs_ = 0;
     std::uint32_t lastRowMs_ = 0;

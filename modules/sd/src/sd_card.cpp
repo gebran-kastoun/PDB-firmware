@@ -29,13 +29,15 @@ bool SdCard::waitReady(std::uint32_t timeoutMs) {
     const std::uint32_t start = spi_.nowMs();
     do {
         if (spi_.transfer(0xFF) == 0xFF) return true;
+        runOthers();
     } while (spi_.nowMs() - start < timeoutMs);
-    return false;
+    return spi_.transfer(0xFF) == 0xFF;  // in case the time went to runOthers, not the card
 }
 
 void SdCard::deselect() {
     spi_.select(false);
     spi_.transfer(0xFF);  // the card needs 8 clocks to let go of the data line
+    runOthers();
 }
 
 // Leaves the card selected so the caller can read more. 0xFF means no answer.
@@ -122,8 +124,11 @@ SdCard::Status SdCard::readBlock(std::uint32_t block, std::uint8_t* out) {
         return Status::Rejected;
     }
     const std::uint32_t start = spi_.nowMs();
-    std::uint8_t token = 0xFF;
-    while (token == 0xFF && spi_.nowMs() - start < 200) token = spi_.transfer(0xFF);
+    std::uint8_t token = spi_.transfer(0xFF);
+    while (token == 0xFF && spi_.nowMs() - start < 200) {
+        runOthers();
+        token = spi_.transfer(0xFF);
+    }
     if (token != 0xFE) {
         deselect();
         return token == 0xFF ? Status::Timeout : Status::Rejected;

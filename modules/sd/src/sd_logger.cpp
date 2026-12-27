@@ -84,28 +84,50 @@ void SdLogger::stop(State why) {
     state_ = why;
 }
 
-void SdLogger::update(std::uint32_t nowMs, const Snapshot& snapshot) {
+void SdLogger::log(std::uint32_t nowMs, const Snapshot& snapshot) {
+    if (state_ != State::Logging && !opening_) return;
+    if (nowMs - lastRowMs_ < kRowPeriodMs) return;
+    lastRowMs_ = nowMs;
+    if (rowCount_ == kBufferRows) {
+        ++droppedRows_;
+        return;
+    }
+    rows_[(firstRow_ + rowCount_) % kBufferRows] = snapshot;
+    ++rowCount_;
+}
+
+SdLogger::State SdLogger::writeBufferedRows() {
+    // Only what is here now: log() can add more rows while this waits for the card.
+    for (std::size_t left = rowCount_; left > 0; --left) {
+        const CsvLine row = csvRow(rows_[firstRow_]);
+        firstRow_ = (firstRow_ + 1) % kBufferRows;
+        --rowCount_;
+        const State result = append(row.data(), row.size());
+        if (result != State::Logging) return result;
+    }
+    return State::Logging;
+}
+
+void SdLogger::service(std::uint32_t nowMs) {
     if (state_ == State::Full) return;
     if (state_ != State::Logging) {
         if (state_ != State::Starting && nowMs - lastTryMs_ < kRetryMs) return;
-        lastTryMs_ = nowMs;
+        lastTryMs_ = lastRowMs_ = lastSaveMs_ = nowMs;
         fileNumber_ = 0;
-        state_ = openNextFile();
-        lastRowMs_ = lastSaveMs_ = nowMs;
-        if (state_ != State::Logging) stop(state_);
+        firstRow_ = rowCount_ = 0;
+        opening_ = true;  // keep rows that arrive while the card starts
+        const State result = openNextFile();
+        opening_ = false;
+        state_ = result;
+        if (result != State::Logging) stop(result);
         return;
     }
-    if (nowMs - lastRowMs_ >= kRowPeriodMs) {
-        lastRowMs_ = nowMs;
-        const CsvLine row = csvRow(snapshot);
-        const State result = append(row.data(), row.size());
-        if (result != State::Logging) return stop(result);
-    }
-    if (nowMs - lastSaveMs_ >= kSavePeriodMs) {
+    State result = writeBufferedRows();
+    if (result == State::Logging && nowMs - lastSaveMs_ >= kSavePeriodMs) {
         lastSaveMs_ = nowMs;
-        const State result = explain(f_sync(&file));
-        if (result != State::Logging) return stop(result);
+        result = explain(f_sync(&file));
     }
+    if (result != State::Logging) stop(result);
 }
 
 }  // namespace pdb

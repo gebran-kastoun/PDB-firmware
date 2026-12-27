@@ -16,6 +16,7 @@ class FakeCard final : public ISpiCard {
 public:
     bool present = true, highCapacity = true, stuckBusy = false, corruptReads = false;
     int idleRepliesLeft = 3;
+    std::uint32_t busyMs = 0;  // after each write
     std::map<std::uint32_t, std::vector<std::uint8_t>> blocks;
     bool fast = false;
 
@@ -27,14 +28,17 @@ public:
         }
     }
     void setFast(bool f) override { fast = f; }
-    std::uint32_t nowMs() override { return ++time_ / 50; }
+    std::uint32_t nowMs() override { return static_cast<std::uint32_t>(timeUs_ / 1000); }
+    void advanceUs(std::uint32_t us) { timeUs_ += us; }
     std::uint8_t transfer(std::uint8_t b) override {
+        timeUs_ += fast ? 1 : 25;
         if (!present || !selected_) return 0xFF;
         if (!out_.empty()) {
             const auto r = out_.front();
             out_.pop_front();
             return r;
         }
+        if (timeUs_ < busyUntilUs_) return 0x00;
         if (writing_) {
             receiveData(b);
             return 0xFF;
@@ -56,6 +60,7 @@ private:
         if (good) blocks[target_] = data;
         in_.clear();
         writing_ = false;
+        busyUntilUs_ = timeUs_ + std::uint64_t{busyMs} * 1000;
         out_ = {static_cast<std::uint8_t>(good ? 0xE5 : 0xEB), 0x00, 0x00, 0x00};
     }
     void run() {
@@ -98,7 +103,8 @@ private:
     }
     std::vector<std::uint8_t> in_;
     std::deque<std::uint8_t> out_;
-    std::uint32_t time_ = 0, target_ = 0;
+    std::uint64_t timeUs_ = 0, busyUntilUs_ = 0;
+    std::uint32_t target_ = 0;
     bool selected_ = false, ready_ = false, writing_ = false;
 };
 

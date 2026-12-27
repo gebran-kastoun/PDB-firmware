@@ -7,6 +7,8 @@ the firmware can't format a card.
 **Use a FAT32 card, 32 GB or smaller.** Bigger cards usually come as exFAT, which isn't supported:
 reformat them as FAT32 on a PC first.
 
+- It doesn't hold up the rest of the firmware. Rows wait in a 12.8 s RAM buffer, and while the card
+  is busy the driver runs everything else (`IWhileWaiting`).
 - Data is saved once a second, so cutting the power loses about the last second.
 - There is no clock on the board: `uptime_ms` counts from power-on, and file dates are not real.
 - No card, or an unreadable one: retries every 5 s. Full card: stops until restart.
