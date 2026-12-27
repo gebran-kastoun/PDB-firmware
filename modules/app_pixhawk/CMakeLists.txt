@@ -1,0 +1,4 @@
+add_library(pdb_app_pixhawk INTERFACE)
+target_include_directories(pdb_app_pixhawk INTERFACE include)
+target_link_libraries(pdb_app_pixhawk INTERFACE pdb_i2c pdb_ina226 pdb_can)
+pdb_add_test(app_pixhawk_tests SOURCES tests/test_pixhawk.cpp LIBS pdb_app_pixhawk)
