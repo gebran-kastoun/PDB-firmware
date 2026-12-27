@@ -1,0 +1,8 @@
+add_library(pdb_sd STATIC src/sd_card.cpp)
+target_include_directories(pdb_sd PUBLIC include)
+target_link_libraries(pdb_sd PUBLIC pdb_core)
+if(CMAKE_CROSSCOMPILING)
+  target_sources(pdb_sd INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/target/hal_spi_card.cpp)
+  target_include_directories(pdb_sd INTERFACE target)
+endif()
+pdb_add_test(sd_tests SOURCES tests/test_sd.cpp LIBS pdb_sd)
