@@ -1,0 +1,8 @@
+add_library(pdb_i2c INTERFACE)
+target_include_directories(pdb_i2c INTERFACE include)
+target_link_libraries(pdb_i2c INTERFACE pdb_core)
+if(CMAKE_CROSSCOMPILING)
+  target_sources(pdb_i2c INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/target/hal_i2c_bus.cpp)
+  target_include_directories(pdb_i2c INTERFACE target)
+endif()
+pdb_add_test(i2c_tests SOURCES tests/test_i2c.cpp LIBS pdb_i2c)
