@@ -24,6 +24,9 @@ function(pdb_add_test name)
   add_executable(${name} ${T_SOURCES} ${PROJECT_SOURCE_DIR}/tests/test_main.cpp)
   target_include_directories(${name} PRIVATE ${PROJECT_SOURCE_DIR}/tests)
   target_link_libraries(${name} PRIVATE pdb_options ${T_LIBS})
+  if(MSVC)
+    target_compile_options(${name} PRIVATE /wd4127)  # allow CHECK on compile-time values
+  endif()
   add_test(NAME ${name} COMMAND ${name})
 endfunction()
 
