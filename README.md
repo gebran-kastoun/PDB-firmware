@@ -62,7 +62,7 @@ Each app's `main.cpp` starts with what to connect and what you should see.
 | 9 | `test/protection` | `protection` | USB-TTL, test load |
 | 10 | `mod/can` | `can_demo` | Pixhawk or USB-CAN adapter |
 | 11 | `test/pixhawk` | `pixhawk` | Pixhawk |
-| 12 | `mod/sd` | `sd_demo` | SD card (only read) |
+| 12 | `mod/sd` | `sd_demo`, then `sd_log_demo` | FAT32 SD card, 32 GB or less (`sd_log_demo` adds a file) |
 | 13 | `test/full-system` | `pdb_main` | Everything |
 
 `mod/ina226`, `mod/alerts` and `mod/protocol` have unit tests but no app of their own: they need
