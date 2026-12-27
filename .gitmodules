@@ -10,3 +10,6 @@
 [submodule "third_party/libcanard"]
 	path = third_party/libcanard
 	url = https://github.com/dronecan/libcanard.git
+[submodule "third_party/stm32-mw-fatfs"]
+	path = third_party/stm32-mw-fatfs
+	url = https://github.com/STMicroelectronics/stm32-mw-fatfs.git
