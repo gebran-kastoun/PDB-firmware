@@ -1,0 +1,4 @@
+add_library(pdb_app_protection INTERFACE)
+target_include_directories(pdb_app_protection INTERFACE include)
+target_link_libraries(pdb_app_protection INTERFACE pdb_i2c pdb_ina226 pdb_alerts pdb_channels pdb_uart pdb_protocol)
+pdb_add_test(app_protection_tests SOURCES tests/test_protection.cpp LIBS pdb_app_protection)
