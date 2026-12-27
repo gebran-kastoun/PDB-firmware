@@ -1,6 +1,6 @@
 // SD card over SPI: start-up, and reading and writing 512-byte blocks.
 //
-// There is no filesystem yet, so this can't make files a PC can open. See README.md here.
+// To save files a PC can open, use SdLogger instead.
 #pragma once
 #include <cstddef>
 #include <cstdint>

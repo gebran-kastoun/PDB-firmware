@@ -1,6 +1,15 @@
-# SD card
+# SD card logging
 
-Works: starting the card, reading and writing blocks with checksums, and formatting CSV rows.
+`SdLogger` saves all readings 10 times a second to `LOG00001.CSV`, `LOG00002.CSV` and so on, which
+open in Excel. Each start (or reinserted card) makes a new file. Old files are never changed, and
+the firmware can't format a card.
 
-**Not done: saving files.** That needs a filesystem library such as FatFs so a PC can read the card.
-Until then nothing in this repo writes to a card, because raw writes would wipe what's on it.
+**Use a FAT32 card, 32 GB or smaller.** Bigger cards usually come as exFAT, which isn't supported:
+reformat them as FAT32 on a PC first.
+
+- Data is saved once a second, so cutting the power loses about the last second.
+- There is no clock on the board: `uptime_ms` counts from power-on, and file dates are not real.
+- No card, or an unreadable one: retries every 5 s. Full card: stops until restart.
+- The filesystem is FatFs R0.16 (`third_party/stm32-mw-fatfs`), configured in `fatfs/ffconf.h`.
+
+Apps: `sd_demo` only reads the card. `sd_log_demo` writes a log file.
