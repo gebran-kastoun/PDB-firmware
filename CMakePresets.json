@@ -1,0 +1,26 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": { "major": 3, "minor": 22, "patch": 0 },
+  "configurePresets": [
+    { "name": "host", "displayName": "PC unit tests", "binaryDir": "${sourceDir}/build/host" },
+    {
+      "name": "firmware", "displayName": "STM32 firmware (debug)", "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/firmware",
+      "toolchainFile": "${sourceDir}/cmake/arm-none-eabi.cmake",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug", "CMAKE_C_FLAGS_DEBUG": "-Og -g3", "CMAKE_CXX_FLAGS_DEBUG": "-Og -g3" }
+    },
+    {
+      "name": "firmware-release", "displayName": "STM32 firmware (release)", "inherits": "firmware",
+      "binaryDir": "${sourceDir}/build/firmware-release",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "CMAKE_C_FLAGS_RELEASE": "-Os -g", "CMAKE_CXX_FLAGS_RELEASE": "-Os -g" }
+    }
+  ],
+  "buildPresets": [
+    { "name": "host", "configurePreset": "host", "configuration": "Debug" },
+    { "name": "firmware", "configurePreset": "firmware" },
+    { "name": "firmware-release", "configurePreset": "firmware-release" }
+  ],
+  "testPresets": [
+    { "name": "host", "configurePreset": "host", "configuration": "Debug", "output": { "outputOnFailure": true } }
+  ]
+}
