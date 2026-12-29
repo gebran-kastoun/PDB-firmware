@@ -1,3 +1,5 @@
+#include <map>
+
 #include "fake_card.hpp"
 #include "fakes.hpp"
 #include "pdb/boot.hpp"
@@ -41,12 +43,39 @@ public:
     fake::I2cBus regs;
 };
 
+// Decodes the battery messages the way a Pixhawk would.
 struct CanPort final : ICanPort {
+    CanardInstance pixhawk{};
+    alignas(8) std::uint8_t memory[4096];
+    std::map<int, unsigned> batteryFlags;  // newest flags by battery ID: 1 = in use, 32 = overload
     int sent = 0;
     bool connected = true;
-    bool send(const CanFrame&) override {
-        sent += connected ? 1 : 0;
-        return connected;
+    CanPort() {
+        canardInit(&pixhawk, memory, sizeof memory,
+                   [](CanardInstance* c, CanardRxTransfer* t) {
+                       std::uint8_t id = 0;
+                       std::uint16_t flags = 0;
+                       canardDecodeScalar(t, 144, 8, false, &id);
+                       canardDecodeScalar(t, 112, 11, false, &flags);
+                       static_cast<CanPort*>(canardGetUserReference(c))->batteryFlags[id] = flags;
+                   },
+                   [](const CanardInstance*, std::uint64_t* signature, std::uint16_t id, CanardTransferType,
+                      std::uint8_t) {
+                       *signature = 0x249C26548A711966ull;
+                       return id == 1092;
+                   },
+                   this);
+        canardSetLocalNodeID(&pixhawk, 10);
+    }
+    bool send(const CanFrame& f) override {
+        if (!connected) return false;
+        ++sent;
+        CanardCANFrame frame{};
+        frame.id = f.id | CANARD_CAN_FRAME_EFF;
+        frame.data_len = f.length;
+        for (std::size_t i = 0; i < f.length; ++i) frame.data[i] = f.data[i];
+        canardHandleRxFrame(&pixhawk, &frame, std::uint64_t{clock->nowMs()} * 1000);
+        return true;
     }
     // The firmware polls this every time round, so it shows how long anything held it up.
     bool receive(CanFrame&) override {
@@ -142,6 +171,9 @@ TEST(overcurrent_warns_everywhere_but_keeps_power_on) {
     CHECK(r.send("status\n").find(",7F,7F,1,0008,") != std::string::npos);
     r.run(10000);
     CHECK_EQ(r.can.flashes, 50);  // warning heartbeat
+    CHECK_EQ(r.can.batteryFlags.size(), kMonitors.size());
+    // CH4 is battery 4, and only that one is overloaded.
+    for (const auto& [id, flags] : r.can.batteryFlags) CHECK_EQ(flags, id == 4 ? 33u : 1u);
     for (const auto& c : kChannels) CHECK(!r.gpio.at(c.off).everDrivenHigh);
 }
 TEST(turning_a_channel_off_on_purpose_is_not_a_fault) {
