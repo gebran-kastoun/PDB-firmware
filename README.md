@@ -6,6 +6,14 @@ data to the Pixhawk over DroneCAN.
 
 > **Not yet run on a real board.** Everything so far is compiled and unit tested on a PC only.
 
+## Documentation
+
+| Read this | For |
+|---|---|
+| [docs/hardware.md](docs/hardware.md) | The board: every pin, connector, channel, sensor and test point. No Altium needed |
+| [docs/firmware.md](docs/firmware.md) | How the firmware works, why, and how to change it |
+| [docs/bring-up.md](docs/bring-up.md) | Testing a new board step by step |
+
 ## Get started
 
 ```powershell
