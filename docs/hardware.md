@@ -37,8 +37,8 @@ don't need Altium open. Read from the compiled Altium netlist, variant `PDB_Defa
 3% either way. "Rated" is the regulator chip's rating, not a tested limit for the board or connector.
 
 > **CH5 is named 8V3 but its resistors set 7.86 V** (24k over 3.3k + 200). Expect about 7.9 V on a
-> meter. The firmware's `nominalMilliVolt` still says 8300, but only the demo apps with made-up
-> readings use it.
+> meter. The firmware's `nominalMilliVolt` still says 8300, but only the tests and the demo apps
+> with made-up readings use it.
 
 | Rail | Top | Bottom |
 |---|---|---|
