@@ -33,8 +33,19 @@ TEST(pixhawk_supplies_need_force) {
 }
 TEST(bad_channel_changes_nothing) {
     fake::Gpio gpio;
+    applySafeBootState(gpio);
     ChannelControl channels(gpio);
-    CHECK(channels.set(7, false, true) == Result::BadChannel);
-    CHECK_EQ(channels.onMask(), 0x7F);
-    CHECK(gpio.order.empty());
+    // Start with every OFF pin at the opposite level, so a stray write in either direction shows.
+    for (const bool on : {false, true}) {
+        for (std::size_t i = 0; i < kChannels.size(); ++i) channels.set(i, !on, true);
+        const fake::Gpio before = gpio;
+        for (const std::size_t bad : {7u, 8u, 255u}) {
+            CHECK(channels.set(bad, on, true) == Result::BadChannel);
+        }
+        CHECK_EQ(channels.onMask(), on ? 0x00 : 0x7F);
+        CHECK_EQ(gpio.order.size(), before.order.size());
+        for (const Port port : {Port::A, Port::B, Port::C}) {
+            for (std::uint8_t n = 0; n < 16; ++n) CHECK_EQ(gpio.read({port, n}), before.read({port, n}));
+        }
+    }
 }
