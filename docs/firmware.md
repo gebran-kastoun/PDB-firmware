@@ -15,7 +15,7 @@ branch. `main` only has the shared base, so most modules below aren't on it.
 | | |
 |---|---|
 | Written | Everything below: 10 modules, 5 combined programs |
-| Checked | 84 unit tests pass on a PC. Every app compiles for the STM32 |
+| Checked | 84 unit tests pass on a PC: 74 on `test/full-system`, 10 only on the other `test/` branches. Every app compiles for the STM32 |
 | **Not done** | **Nothing has run on a real board.** See [bring-up.md](bring-up.md) |
 | Needs real numbers | The overcurrent limits in `core/include/pdb/limits.hpp` are placeholders |
 | Not started | The testing UI |
@@ -116,8 +116,9 @@ Heartbeat LED:
 4. The warning bit stays set until `clear`. If the current is still too high, it comes back.
 5. It shows in telemetry, the SD log, the LED, and the Pixhawk's overload flag.
 
-`AlertWatcher` only gets read access to the pins, so it can't switch a channel even by mistake. A
-test also checks that no OFF pin moves with all ten monitors over their limits.
+`AlertWatcher` only gets read access to the pins, so it can't switch a channel even by mistake. Tests
+also check that no OFF pin ever goes high: with CH4 overloaded on the full firmware, and with all ten
+monitors over their limits on `test/protection`.
 
 Placeholder limits, **to be replaced with real ones**:
 
