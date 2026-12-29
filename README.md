@@ -6,6 +6,14 @@ data to the Pixhawk over DroneCAN.
 
 > **Not yet run on a real board.** Everything so far is compiled and unit tested on a PC only.
 
+## Documentation
+
+| Read this | For |
+|---|---|
+| [docs/hardware.md](docs/hardware.md) | The board: every pin, connector, channel, sensor and test point. No Altium needed |
+| [docs/firmware.md](docs/firmware.md) | How the firmware works, why, and how to change it |
+| [docs/bring-up.md](docs/bring-up.md) | Testing a new board step by step |
+
 ## Get started
 
 ```powershell
@@ -62,7 +70,7 @@ Each app's `main.cpp` starts with what to connect and what you should see.
 | 9 | `test/protection` | `protection` | USB-TTL, test load |
 | 10 | `mod/can` | `can_demo` | Pixhawk or USB-CAN adapter |
 | 11 | `test/pixhawk` | `pixhawk` | Pixhawk |
-| 12 | `mod/sd` | `sd_demo` | SD card (only read) |
+| 12 | `mod/sd` | `sd_demo`, then `sd_log_demo` | FAT32 SD card, 32 GB or less (`sd_log_demo` adds a file) |
 | 13 | `test/full-system` | `pdb_main` | Everything |
 
 `mod/ina226`, `mod/alerts` and `mod/protocol` have unit tests but no app of their own: they need
